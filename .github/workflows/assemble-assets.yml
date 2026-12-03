@@ -1,0 +1,52 @@
+name: assemble-release-assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "发布 tag"
+        required: true
+        default: "v0.7.28"
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 合并分片并上传最终产物
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          work=/tmp/asm
+          mkdir -p "$work"
+          cd "$work"
+          base="https://github.com/leinatorX/looma-releases/releases/download/${TAG}"
+
+          assemble() {
+            prefix="$1"
+            out="$2"
+            expect="$3"
+            : > "$out"
+            for part in $(seq -w 0 99); do
+              name="chunk-${prefix}-${part}.bin"
+              if ! curl -fsSL --retry 3 --retry-delay 2 -o part.bin "${base}/${name}"; then
+                echo "分片 ${name} 不存在，结束合并"
+                break
+              fi
+              if [ ! -s part.bin ]; then
+                break
+              fi
+              cat part.bin >> "$out"
+              echo "已合并 ${name}（$(stat -c %s part.bin) 字节）"
+            done
+            echo "${expect}  ${out}" | sha256sum -c -
+            gh release upload "$TAG" "$out" --clobber --repo leinatorX/looma-releases
+            echo "已上传 ${out}"
+          }
+
+          assemble app Looma.app.tar.gz 262f51794d956ddb448d45a14ca29559db247c1c72a7be9808a046d15f6af7b8
+          assemble dmg Looma_0.7.28_aarch64.dmg 1bab171b2b7e5e1609f0ef18f2db2939b7fdb06b3d97e5b070abb6d59506b818
